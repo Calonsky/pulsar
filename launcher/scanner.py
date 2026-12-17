@@ -244,19 +244,24 @@ def detect_cpu() -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 def measure_ram_bandwidth(size_mb: int = 256) -> Optional[float]:
-    """Rough memory copy bandwidth in GB/s (read + write)."""
+    """Rough memory copy bandwidth in GB/s (read + write).
+
+    Both buffers are pre-touched so page faults do not distort the timing.
+    """
     try:
-        buf = bytearray(size_mb * 1024 * 1024)
+        n = size_mb * 1024 * 1024
+        src = bytearray(os.urandom(1024 * 1024)) * size_mb
+        dst = bytearray(n)
+        dst[:] = src  # warm up / fault in pages
         best = None
-        for _ in range(3):
+        for _ in range(4):
             t0 = time.perf_counter()
-            copy = bytes(buf)
+            dst[:] = src
             dt = time.perf_counter() - t0
-            del copy
             if dt > 0:
-                bw = (2 * len(buf)) / dt / 1e9
+                bw = (2 * n) / dt / 1e9
                 best = bw if best is None else max(best, bw)
-        del buf
+        del src, dst
         return round(best, 1) if best else None
     except MemoryError:
         return None
@@ -638,9 +643,13 @@ def measure_disk(path: Optional[str | os.PathLike] = None, size_mb: int = 100) -
             except OSError:
                 pass
 
-    if result["type"] is None and result["write_mb_s"]:
-        w = result["write_mb_s"]
-        result["type"] = "NVMe?" if w > 1200 else "SSD?" if w > 250 else "HDD?"
+    w = result["write_mb_s"]
+    if w:
+        if result["type"] is None:
+            result["type"] = "NVMe?" if w > 1200 else "SSD?" if w > 250 else "HDD?"
+        elif result["type"] == "HDD" and w > 300:
+            # Virtual disks often report rotational=1; trust the measurement.
+            result["type"] = "SSD (virtual)"
     return result
 
 
@@ -742,7 +751,8 @@ def _print_progress(step: int, total: int, message: str, partial: dict) -> None:
 def scan(progress: Optional[ProgressCallback] = _print_progress,
          disk_test: bool = True, disk_test_mb: int = 100,
          disk_path: Optional[str | os.PathLike] = None,
-         measure_ram_bw: bool = True) -> dict[str, Any]:
+         measure_ram_bw: bool = True,
+         progress_cb: Optional[Callable[[str], Any]] = None) -> dict[str, Any]:
     """Run the full hardware scan.
 
     Args:
@@ -752,11 +762,15 @@ def scan(progress: Optional[ProgressCallback] = _print_progress,
         disk_test_mb: size of the benchmark file.
         disk_path: where to test (defaults to the configured model dir).
         measure_ram_bw: run a quick RAM bandwidth probe.
+        progress_cb: simpler alternative callback receiving only the message.
 
     Returns:
         dict with keys ``os, cpu, ram, gpus, disk, backend, backend_reason,
         gpu, estimate, warnings, scan_time_s``.
     """
+    if progress_cb is not None:
+        _simple = progress_cb
+        progress = lambda i, n, msg, partial: _simple(f"[{i}/{n}] {msg}")  # noqa: E731
     t_start = time.perf_counter()
     result: dict[str, Any] = {"warnings": []}
     total = 6
