@@ -1,22 +1,18 @@
 """Inference engine process management for Pulsar.
 
-Starts the native engine (built from ``core/``) as a background process that
-exposes an OpenAI-compatible API on ``http://127.0.0.1:PORT/v1``, tracks it
-via ``~/.pulsar/server.pid``, checks its health and stops it.
+Starts llama-server (bundled as ``core/pulsar-server``) as a background
+process that exposes an OpenAI-compatible API on ``http://127.0.0.1:PORT/v1``,
+tracks it via ``~/.pulsar/server.pid``, checks its health and stops it.
 
 Engine discovery order:
     1. ``PULSAR_ENGINE`` environment variable
     2. ``engine_path`` in the config
-    3. ``core/colibri``, ``core/coli``, ``core/pulsar-engine`` and binaries
-       under ``core/build`` (also ``llama-server`` for testing)
-    4. the same names on ``PATH``
+    3. ``core/pulsar-server[.exe]`` and other llama.cpp binary names inside
+       ``core/`` and its build sub-directories
+    4. ``pulsar-server`` on ``PATH`` (only this name, to avoid picking up
+       unrelated system binaries)
 
-Command line conventions:
-    * colibri / coli / pulsar-engine: ``<engine> serve --model M --port P [--backend B]``
-    * llama.cpp style servers (``*-server``): ``-m M --host H --port P -c CTX -ngl N``
-
-If the engine is not compiled, functions return a clear error message
-instead of crashing (see :func:`engine_missing_message`).
+Command line: llama.cpp style ``-m MODEL --host H --port P -c CTX -ngl N``
 """
 
 from __future__ import annotations
@@ -44,9 +40,9 @@ log = get_logger("server")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CORE_DIR = PROJECT_ROOT / "core"
-COLIBRI_NAMES = ("colibri", "coli", "pulsar-engine")
-LLAMA_NAMES = ("pulsar-server", "colibri-server", "llama-server")
-ENGINE_NAMES = COLIBRI_NAMES + LLAMA_NAMES
+# Only llama.cpp-style binaries — colibri/coli are intentionally excluded to
+# prevent accidentally picking up unrelated system binaries on PATH.
+ENGINE_NAMES = ("pulsar-server", "llama-server")
 SEARCH_DIRS = (
     CORE_DIR,
     CORE_DIR / "build" / "bin" / "Release",
@@ -105,7 +101,11 @@ def _executable(p: Path) -> bool:
 
 
 def find_engine(config: Optional[dict[str, Any]] = None) -> Optional[Path]:
-    """Locate the engine executable, or return None if not compiled."""
+    """Locate the engine executable, or return None if not found.
+
+    Searches core/ directories first, then only ``pulsar-server`` on PATH
+    (never generic names that could match unrelated system binaries).
+    """
     cfg = config or {}
     exe_suffix = ".exe" if os.name == "nt" else ""
     explicit = os.environ.get("PULSAR_ENGINE") or cfg.get("engine_path")
@@ -119,57 +119,57 @@ def find_engine(config: Optional[dict[str, Any]] = None) -> Optional[Path]:
             p = d / f"{name}{exe_suffix}"
             if _executable(p):
                 return p
-    for name in ENGINE_NAMES:
-        found = shutil.which(name)
-        if found:
-            return Path(found)
+    # Only look for our own branded binary on PATH, not generic llama-server.
+    found = shutil.which(f"pulsar-server{exe_suffix}")
+    if found:
+        return Path(found)
     return None
 
 
 def engine_missing_message() -> str:
-    """Human-readable explanation of how to build the engine."""
+    """Human-readable explanation of what to do when the engine is missing."""
+    exe = "pulsar-server.exe" if os.name == "nt" else "pulsar-server"
     return (
-        "The Pulsar inference engine is not compiled yet (nothing found in core/).\n"
-        f"  Expected e.g. {CORE_DIR / 'colibri'} or {CORE_DIR / 'build' / 'bin' / 'pulsar-server'}\n"
-        "  Build it following docs/BUILD.md, typically:\n"
-        "    cd core && cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j\n"
-        "  (CUDA: add -DGGML_CUDA=ON, AMD/Intel: -DGGML_VULKAN=ON)\n"
-        "  Or set PULSAR_ENGINE / 'engine_path' in ~/.pulsar/config.json to an existing server binary."
+        f"Il motore di inferenza non è installato (nessun binario trovato in core/).\n"
+        f"  Pulsar ha bisogno di '{exe}' (llama.cpp).\n"
+        f"  Scarica la versione corretta da: https://github.com/Calonsky/pulsar/releases\n"
+        f"  ed estrai '{exe}' nella cartella core/ accanto all'applicazione.\n"
+        f"  In alternativa, imposta la variabile d'ambiente PULSAR_ENGINE con il percorso\n"
+        f"  di un binario llama-server compatibile."
     )
 
 
 def build_command(engine: Path, config: dict[str, Any]) -> list[str]:
-    """Build the engine command line from the config."""
+    """Build the llama-server command line from the config."""
     model_path = config.get("model_path")
     if not model_path:
-        raise ServerError("No model selected. Run 'pulsar setup' first.")
+        raise ServerError(
+            "Nessun modello selezionato.\n"
+            "Vai su 'Models', scarica un modello e clicca 'Select'.")
     if not Path(model_path).exists():
-        raise ServerError(f"Model file not found: {model_path}")
+        raise ServerError(
+            f"File modello non trovato: {model_path}\n"
+            "Vai su 'Models' e scarica di nuovo il modello.")
+
     backend = config.get("backend") or "auto"
     port = str(_port(config))
-    stem = engine.stem.lower()
 
-    if stem in COLIBRI_NAMES:
-        cmd = [str(engine), "serve", "--model", str(model_path), "--port", port,
-               "--host", _host(config)]
-        if backend != "auto":
-            cmd += ["--backend", backend]
-        if config.get("context_size"):
-            cmd += ["--ctx", str(int(config["context_size"]))]
-        if config.get("threads"):
-            cmd += ["--threads", str(int(config["threads"]))]
-    else:
-        cmd = [str(engine), "-m", str(model_path), "--host", _host(config), "--port", port,
-               "-c", str(int(config.get("context_size") or 4096))]
-        if config.get("threads"):
-            cmd += ["-t", str(int(config["threads"]))]
-        gpu_layers = config.get("gpu_layers")
-        if backend == "cpu":
-            cmd += ["-ngl", "0"]
-        elif gpu_layers is not None:
-            cmd += ["-ngl", str(int(gpu_layers))]
-        elif backend in ("cuda", "vulkan"):
-            cmd += ["-ngl", "999"]
+    cmd = [str(engine), "-m", str(model_path),
+           "--host", _host(config),
+           "--port", port,
+           "-c", str(int(config.get("context_size") or 4096))]
+
+    if config.get("threads"):
+        cmd += ["-t", str(int(config["threads"]))]
+
+    gpu_layers = config.get("gpu_layers")
+    if backend == "cpu":
+        cmd += ["-ngl", "0"]
+    elif gpu_layers is not None:
+        cmd += ["-ngl", str(int(gpu_layers))]
+    elif backend in ("cuda", "vulkan", "metal"):
+        cmd += ["-ngl", "999"]
+    # backend == "auto" → omit -ngl and let llama-server decide
 
     extra = config.get("extra_args") or []
     if isinstance(extra, str):

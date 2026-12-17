@@ -298,6 +298,15 @@ class PulsarApp(ctk.CTk):
                           command=lambda m=model: self._download_model(m)).pack(side="left")
 
     def _select_model(self, model: dict):
+        # Double-check the file is on disk (defensive: button should only appear when downloaded).
+        from launcher.config import load as load_config
+        cfg = load_config()
+        model_dir = Path(cfg.get("model_dir", Path.home() / ".pulsar" / "models"))
+        fname = model.get("filename", "")
+        if fname and not (model_dir / fname).exists():
+            self._set_status("⚠ Scarica prima il modello", RED)
+            return
+
         self._selected_model = model
         self.start_btn.configure(state="normal")
         name = model.get("name", "?")
@@ -416,7 +425,17 @@ class PulsarApp(ctk.CTk):
             if self._selected_model:
                 model_dir = Path(cfg.get("model_dir", Path.home() / ".pulsar" / "models"))
                 fname = self._selected_model.get("filename", "")
-                cfg["model_path"] = str(model_dir / fname)
+                model_path = model_dir / fname if fname else None
+
+                # Guard: make sure the model file is actually on disk before trying to start.
+                if not model_path or not model_path.exists():
+                    name = self._selected_model.get("name", fname or "?")
+                    self.after(0, lambda n=name: self._chat_append_sys(
+                        f"❌ Modello non trovato: {n}\n"
+                        "  Vai su 'Models' e clicca '⬇ Download' per scaricarlo prima."))
+                    return
+
+                cfg["model_path"] = str(model_path)
                 cfg["model_id"] = self._selected_model.get("id", "pulsar")
                 # Use Metal on Mac ARM
                 import platform

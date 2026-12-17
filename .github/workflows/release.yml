@@ -77,12 +77,30 @@ jobs:
             --noconfirm `
             --hidden-import customtkinter `
             --hidden-import PIL `
+            --hidden-import PIL.Image `
+            --hidden-import PIL.ImageTk `
             --hidden-import requests `
             --hidden-import psutil `
+            --hidden-import tqdm `
             --hidden-import huggingface_hub `
+            --hidden-import huggingface_hub.file_download `
+            --hidden-import launcher `
+            --hidden-import launcher.scanner `
+            --hidden-import launcher.catalog `
+            --hidden-import launcher.downloader `
+            --hidden-import launcher.server `
+            --hidden-import launcher.config `
+            --hidden-import launcher.main_gui `
+            --hidden-import ui `
+            --hidden-import ui.gui `
+            --hidden-import ui.gui.app `
             --add-data "models/catalog.json;models" `
             --add-data "ui/gui;ui/gui" `
             --add-data "launcher;launcher" `
+            --exclude-module matplotlib `
+            --exclude-module numpy `
+            --exclude-module scipy `
+            --exclude-module pandas `
             $(if (Test-Path core/pulsar-server.exe) { "--add-binary core/pulsar-server.exe;core" })
 
       - name: Package as zip
