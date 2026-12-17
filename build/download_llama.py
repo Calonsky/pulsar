@@ -10,33 +10,61 @@ import zipfile
 from pathlib import Path
 
 
-def get_latest_tag() -> str:
-    url = "https://api.github.com/repos/ggerganov/llama.cpp/releases/latest"
+def _get(url: str) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": "pulsar-build"})
     with urllib.request.urlopen(req) as r:
-        return json.loads(r.read())["tag_name"]
+        return json.loads(r.read())
 
 
-def asset_name(tag: str) -> str:
+def get_release() -> dict:
+    return _get("https://api.github.com/repos/ggerganov/llama.cpp/releases/latest")
+
+
+def pick_asset(assets: list[dict]) -> dict:
+    """Pick the best asset for the current platform."""
     system = platform.system()
     machine = platform.machine().lower()
+    names = [a["name"] for a in assets]
+
     if system == "Darwin":
         arch = "arm64" if machine in ("arm64", "aarch64") else "x86_64"
-        return f"llama-{tag}-bin-macos-{arch}.zip"
+        # Try exact arch match first
+        for a in assets:
+            if f"macos-{arch}" in a["name"] and a["name"].endswith(".zip"):
+                return a
+        # Fallback: any macos zip
+        for a in assets:
+            if "macos" in a["name"] and a["name"].endswith(".zip"):
+                return a
+
     if system == "Windows":
-        return f"llama-{tag}-bin-win-cuda-cu12.4-x64.zip"
+        # Priority: vulkan > cuda > noavx (all work without drivers, vulkan is broadest)
+        for pattern in ("win-vulkan", "win-cuda-cu12.4", "win-cuda-cu11", "win-noavx2", "win-avx2", "win-avx"):
+            for a in assets:
+                if pattern in a["name"] and a["name"].endswith(".zip"):
+                    return a
+        # Last resort: any win zip
+        for a in assets:
+            if ("win" in a["name"] or "windows" in a["name"]) and a["name"].endswith(".zip"):
+                return a
+
     # Linux
-    return f"llama-{tag}-bin-ubuntu-x64.zip"
+    for a in assets:
+        if "ubuntu" in a["name"] and "x64" in a["name"] and a["name"].endswith(".zip"):
+            return a
+
+    raise ValueError(f"No suitable asset found for {system}/{machine}.\nAvailable: {names}")
 
 
-def download(tag: str, dest_dir: Path) -> Path:
-    asset = asset_name(tag)
-    url = f"https://github.com/ggerganov/llama.cpp/releases/download/{tag}/{asset}"
+def download(release: dict, dest_dir: Path) -> Path:
+    asset = pick_asset(release["assets"])
+    tag = release["tag_name"]
+    url = asset["browser_download_url"]
     zip_path = dest_dir / "llama.zip"
     tmp_dir = dest_dir / "_llama_tmp"
 
     print(f"Tag   : {tag}")
-    print(f"Asset : {asset}")
+    print(f"Asset : {asset['name']}")
     print(f"URL   : {url}")
     print("Downloading…")
 
@@ -70,14 +98,13 @@ def download(tag: str, dest_dir: Path) -> Path:
                 return dst
 
     shutil.rmtree(tmp_dir, ignore_errors=True)
-    raise FileNotFoundError(f"llama-server not found in {asset}")
+    raise FileNotFoundError(f"llama-server not found in {asset['name']}")
 
 
 if __name__ == "__main__":
     dest = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent.parent / "core"
     dest.mkdir(parents=True, exist_ok=True)
 
-    # Allow pinning a specific tag via argv or env
-    tag = (len(sys.argv) > 2 and sys.argv[2]) or os.environ.get("LLAMA_TAG") or get_latest_tag()
-    download(tag, dest)
+    release = get_release()
+    download(release, dest)
     print("Done ✓")
