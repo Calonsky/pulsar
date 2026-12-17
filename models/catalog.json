@@ -1,0 +1,131 @@
+{
+  "version": "1.0.0",
+  "updated": "2026-12-17",
+  "models": [
+    {
+      "id": "qwen3-30b-a3b-int4",
+      "name": "Qwen3 30B-A3B (MoE)",
+      "type": "MoE",
+      "family": "qwen3",
+      "description": "Modello MoE: 30B parametri totali, solo 3B attivi per token. Ottimo rapporto qualità/risorse.",
+      "size_gb": 15.2,
+      "ram_min_gb": 16,
+      "ram_good_gb": 24,
+      "vram_min_gb": 0,
+      "vram_good_gb": 8,
+      "disk_min_gb": 20,
+      "quantization": "int4",
+      "backends": ["cuda", "vulkan", "cpu"],
+      "tokens_per_sec_estimate": {
+        "cuda_8gb": 18,
+        "vulkan_8gb": 10,
+        "cpu_32gb": 4
+      },
+      "url": "https://huggingface.co/Qwen/Qwen3-30B-A3B-GGUF",
+      "filename": "qwen3-30b-a3b-instruct-q4_k_m.gguf",
+      "sha256": null,
+      "tags": ["reasoning", "code", "multilingual"],
+      "recommended_for": ["PC con GPU 8GB", "PC con 24GB RAM"]
+    },
+    {
+      "id": "qwen3-8b-int4",
+      "name": "Qwen3 8B (Dense)",
+      "type": "Dense",
+      "family": "qwen3",
+      "description": "Modello denso da 8B. Veloce, compatto, ideale per PC con 8-16GB RAM.",
+      "size_gb": 5.0,
+      "ram_min_gb": 8,
+      "ram_good_gb": 12,
+      "vram_min_gb": 0,
+      "vram_good_gb": 6,
+      "disk_min_gb": 7,
+      "quantization": "int4",
+      "backends": ["cuda", "vulkan", "cpu"],
+      "tokens_per_sec_estimate": {
+        "cuda_6gb": 45,
+        "vulkan_6gb": 25,
+        "cpu_16gb": 8
+      },
+      "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF",
+      "filename": "qwen3-8b-instruct-q4_k_m.gguf",
+      "sha256": null,
+      "tags": ["fast", "compact", "multilingual"],
+      "recommended_for": ["PC con 8GB RAM", "uso quotidiano"]
+    },
+    {
+      "id": "qwen3-14b-int4",
+      "name": "Qwen3 14B (Dense)",
+      "type": "Dense",
+      "family": "qwen3",
+      "description": "Buon compromesso tra qualità e velocità. Consigliato con 16GB RAM.",
+      "size_gb": 8.5,
+      "ram_min_gb": 12,
+      "ram_good_gb": 16,
+      "vram_min_gb": 0,
+      "vram_good_gb": 8,
+      "disk_min_gb": 11,
+      "quantization": "int4",
+      "backends": ["cuda", "vulkan", "cpu"],
+      "tokens_per_sec_estimate": {
+        "cuda_8gb": 28,
+        "vulkan_8gb": 15,
+        "cpu_16gb": 5
+      },
+      "url": "https://huggingface.co/Qwen/Qwen3-14B-GGUF",
+      "filename": "qwen3-14b-instruct-q4_k_m.gguf",
+      "sha256": null,
+      "tags": ["balanced", "code", "multilingual"],
+      "recommended_for": ["PC con 16GB RAM", "bilanciato qualità/velocità"]
+    },
+    {
+      "id": "olmoe-7b-int4",
+      "name": "OLMoE 7B (MoE)",
+      "type": "MoE",
+      "family": "olmoe",
+      "description": "MoE leggero di AllenAI. 7B totali, 1B attivi. Perfetto per PC con poca RAM.",
+      "size_gb": 4.0,
+      "ram_min_gb": 6,
+      "ram_good_gb": 8,
+      "vram_min_gb": 0,
+      "vram_good_gb": 4,
+      "disk_min_gb": 6,
+      "quantization": "int4",
+      "backends": ["cuda", "vulkan", "cpu"],
+      "tokens_per_sec_estimate": {
+        "cuda_4gb": 55,
+        "vulkan_4gb": 30,
+        "cpu_8gb": 12
+      },
+      "url": "https://huggingface.co/allenai/OLMoE-1B-7B-0924-Instruct-GGUF",
+      "filename": "olmoe-1b-7b-0924-instruct-q4_k_m.gguf",
+      "sha256": null,
+      "tags": ["fast", "moe", "open"],
+      "recommended_for": ["PC con 8GB RAM", "uso intensivo veloce"]
+    },
+    {
+      "id": "deepseek-v3-flash-int4",
+      "name": "DeepSeek V3 Flash (MoE)",
+      "type": "MoE",
+      "family": "deepseek",
+      "description": "Versione flash di DeepSeek V3. Ragionamento avanzato su hardware moderato.",
+      "size_gb": 12.0,
+      "ram_min_gb": 16,
+      "ram_good_gb": 24,
+      "vram_min_gb": 0,
+      "vram_good_gb": 8,
+      "disk_min_gb": 15,
+      "quantization": "int4",
+      "backends": ["cuda", "vulkan", "cpu"],
+      "tokens_per_sec_estimate": {
+        "cuda_8gb": 15,
+        "vulkan_8gb": 8,
+        "cpu_32gb": 3
+      },
+      "url": "https://huggingface.co/deepseek-ai/DeepSeek-V3-GGUF",
+      "filename": "deepseek-v3-flash-q4_k_m.gguf",
+      "sha256": null,
+      "tags": ["reasoning", "code", "advanced"],
+      "recommended_for": ["PC con GPU 8GB", "ragionamento complesso"]
+    }
+  ]
+}
