@@ -1,0 +1,7 @@
+# build outputs
+build/
+pulsar
+pulsar-cuda
+pulsar-vulkan
+pulsar-metal
+pulsar.exe
