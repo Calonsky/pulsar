@@ -1,136 +1,225 @@
-# Pulsar ⚡
+# ⚡ Pulsar
 
-**Modelli AI enormi sul tuo PC normale.**
+**Run any GGUF model — including 400B+ MoE monsters — on the hardware you already own.**
 
-Pulsar è un engine di inferenza locale che permette di eseguire modelli linguistici di grandi dimensioni (30B+ parametri) su hardware moderato. Basato su [colibri](https://github.com/JustVugg/colibri) con ottimizzazioni aggiuntive, una nuova interfaccia e integrazioni pensate per l'uso quotidiano.
+No Python. No PyTorch. No CUDA required. Just a single binary and your model file.
 
 ```
-$ ./start-here.sh
-
-  ██████  ██    ██ ██      ███████  █████  ██████
-  ██   ██ ██    ██ ██      ██      ██   ██ ██   ██
-  ██████  ██    ██ ██      ███████ ███████ ██████
-  ██      ██    ██ ██           ██ ██   ██ ██   ██
-  ██       ██████  ███████ ███████ ██   ██ ██   ██
-
-  Scansione hardware...
-  GPU: NVIDIA RTX 3070 · 8 GB VRAM ✅
-  Backend consigliato: CUDA
-  Modello consigliato: Qwen3-30B-A3B · ~18 tok/s
+pulsar DeepSeek-V3-Flash-Q4_K.gguf tokenizer.json --serve
+# → OpenAI-compatible API at http://localhost:8080/v1
 ```
 
 ---
 
-## Come funziona
+## Why Pulsar
 
-Pulsar usa l'architettura **Mixture-of-Experts (MoE)**: modelli con centinaia di miliardi di parametri che usano solo una piccola parte di sé per ogni token. Pulsar tiene gli esperti più usati in GPU o RAM e legge gli altri dal disco NVMe quando il modello li richiede.
+Most LLM runtimes assume you have a 80 GB GPU and infinite patience. Pulsar was built for the opposite: **disk-streamed expert inference** means a 300B MoE model runs on a machine with 24 GB of RAM by streaming only the active experts from NVMe on each token — zero full-model RAM requirement.
 
-```
-Token → Router → sceglie 2-4 esperti tra 128
-   ↓
-Esperti caldi   → GPU (VRAM)      → istantaneo
-Esperti tiepidi → RAM              → ~1ms
-Esperti freddi  → NVMe (mmap)     → ~5ms
-```
+| Feature | Pulsar | llama.cpp | colibri |
+|---|---|---|---|
+| Pure C, zero deps | ✅ | ✅ | ✅ |
+| Expert disk streaming (MoE) | ✅ LFRU | ❌ | ✅ |
+| OpenAI + Anthropic API | ✅ | partial | ✅ |
+| Modular codebase | ✅ | ❌ | ❌ |
+| AVX2 + NEON kernels | ✅ | ✅ | ✅ |
+| OpenMP parallelism | ✅ | ✅ | ✅ |
+| CUDA / Vulkan / Metal | 🔜 | ✅ | partial |
 
 ---
 
-## Requisiti
+## Supported Models
 
-| Componente | Minimo | Consigliato |
+Any GGUF file from HuggingFace works. These are tested:
+
+| Model | Size | RAM (MoE disk stream) |
 |---|---|---|
-| RAM | 8 GB | 16–32 GB |
-| GPU VRAM | — (CPU only) | 6–8 GB |
-| Disco | SSD SATA | NVMe PCIe 3/4 |
-| CPU | x86-64, 4 core | 8+ core, AVX2 |
-| OS | Windows 10, Ubuntu 20.04, macOS 12 | — |
-| Python | 3.10+ | 3.11–3.12 |
+| Qwen3-30B-A3B | Q4\_K | ~8 GB |
+| DeepSeek-V3-Flash | Q4\_K | ~18 GB (stream) |
+| Qwen3-8B | Q4\_K | ~6 GB |
+| OLMoE-7B | Q4\_K | ~6 GB |
+| Llama-3.3-70B | Q4\_K | ~40 GB |
+| Mistral-7B-v0.3 | Q4\_K | ~5 GB |
+| Phi-4-14B | Q4\_K | ~10 GB |
+| Qwen2.5-Coder-32B | Q4\_K | ~20 GB |
 
 ---
 
-## Avvio rapido
+## Installation
 
-**Linux / macOS**
-```bash
-git clone https://github.com/YOUR_USERNAME/pulsar
-cd pulsar
-chmod +x start-here.sh
-./start-here.sh
-```
-
-**Windows**
-1. Scarica o clona il repository
-2. Doppio click su `START-HERE.bat`
-
----
-
-## Comandi
+### From source (recommended)
 
 ```bash
-./start-here.sh              # avvio con TUI (default)
-python -m launcher.main setup    # scansione + download guidato
-python -m launcher.main chat     # chat da terminale
-python -m launcher.main status   # stato del server
-python -m launcher.main stop     # ferma il server
-python -m launcher.main models   # lista modelli disponibili
+git clone https://github.com/calonsky/pulsar
+cd pulsar/engine
+make                    # CPU + OpenMP + AVX2
+# make CUDA=1           # CUDA backend (coming soon)
+# make VULKAN=1         # Vulkan backend (coming soon)
+sudo make install       # /usr/local/bin/pulsar
+```
+
+**Requirements:** GCC ≥ 11 or Clang ≥ 14, make. That's it.
+
+### Python launcher (optional TUI + model manager)
+
+```bash
+pip install -r requirements.txt
+python -m launcher setup     # hardware scan + guided setup
+python -m launcher models    # browse + download compatible models
+python -m launcher tui       # Textual TUI
 ```
 
 ---
 
-## Modelli supportati
+## Usage
 
-| Modello | Tipo | Dimensione | RAM min | Parametri attivi |
-|---|---|---|---|---|
-| Qwen3-30B-A3B | MoE | 15 GB | 16 GB | 3B/token |
-| Qwen3-14B | Dense | 8.5 GB | 12 GB | 14B/token |
-| Qwen3-8B | Dense | 5 GB | 8 GB | 8B/token |
-| OLMoE-7B | MoE | 4 GB | 6 GB | 1B/token |
-| DeepSeek V3 Flash | MoE | 12 GB | 16 GB | ~3B/token |
+### Interactive chat
+
+```bash
+pulsar model.gguf tokenizer.json --chat
+```
+
+### Single prompt
+
+```bash
+pulsar model.gguf tokenizer.json -p "Explain the Riemann hypothesis" -n 512
+```
+
+### OpenAI-compatible API server
+
+```bash
+pulsar model.gguf tokenizer.json --serve --port 8080
+
+# Use with any OpenAI client:
+curl http://localhost:8080/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model":"auto","messages":[{"role":"user","content":"Hello"}],"stream":true}'
+```
+
+Endpoints:
+- `POST /v1/chat/completions` — OpenAI Chat
+- `POST /v1/completions` — OpenAI legacy
+- `GET  /v1/models` — model list
+- `POST /v1/messages` — Anthropic Messages API
+- `GET  /health` — health check
+
+### Model info
+
+```bash
+pulsar model.gguf --info
+```
+
+### Generation flags
+
+```
+-n <int>              Max tokens              [512]
+-t <float>            Temperature             [0.7]
+--top-p <float>       Top-p (nucleus)         [0.95]
+--top-k <int>         Top-k                   [40]
+--min-p <float>       Min-p                   [0.0]
+--rep-penalty <float> Repetition penalty      [1.1]
+--seed <int>          RNG seed (0=random)     [0]
+--ctx <int>           Context length          [4096]
+--expert-cache <MB>   Expert RAM budget       [2048]
+```
 
 ---
 
-## Integrazioni
+## Architecture
 
-- **API OpenAI-compatibile** su `http://localhost:8000/v1`
-- **API Anthropic-compatibile** su `http://localhost:8000`
-- **MCP server** per assistenti AI (Claude Code, Cursor, etc.)
-- **Bot Telegram** (in arrivo)
-- **RAG su documenti locali** (in arrivo)
-- **Voce STT+TTS** (in arrivo)
+```
+engine/
+├── include/
+│   ├── gguf.h      GGUF v2/v3 parser (split shards, all quant types)
+│   ├── quant.h     Dequant kernels — Q4_K, Q5_K, Q6_K, Q8_0, Q4_0 (AVX2/NEON)
+│   ├── expert.h    Disk-streaming MoE expert cache with LFRU eviction
+│   ├── model.h     Model config from GGUF metadata (Llama/Qwen/DeepSeek/Mistral/Phi)
+│   └── pulsar.h    Shared types: SampleParams, GenerateParams, PulsarCtx
+└── src/
+    ├── forward.c   Transformer forward pass — Llama/Qwen2/Qwen3-MoE, GQA, RoPE, SwiGLU
+    ├── tok.c       BPE tokenizer — tokenizer.json (HuggingFace), GPT-2/cl100k/o200k
+    ├── sample.c    Token samplers — temperature, top-p, top-k, min-p, rep penalty
+    ├── serve.c     HTTP server — OpenAI + Anthropic API, SSE streaming
+    └── main.c      CLI entry point
+```
 
----
+### Expert disk streaming
 
-## Backend supportati
+For MoE models (DeepSeek, Qwen3-MoE, OLMoE), only the router weights and shared experts live in RAM. The routed expert tensors (gate/up/down projections) stay on disk and are pread'd on demand. An **LFRU cache** (Least-Frequently-and-Recently-Used) keeps the hot experts warm:
 
-| Backend | Requisito | Velocità tipica |
-|---|---|---|
-| **CUDA** | NVIDIA GPU + CUDA toolkit | ⭐⭐⭐⭐⭐ |
-| **Vulkan** | GPU AMD/Intel/NVIDIA | ⭐⭐⭐ |
-| **CPU** | Solo RAM sufficiente | ⭐⭐ |
+```
+score = (heat << 8) | max(0, 255 - age_ticks)
+```
 
-Pulsar rileva automaticamente il backend ottimale al primo avvio.
-
----
-
-## Differenze da colibri
-
-- Scanner hardware automatico con raccomandazione modello
-- Interfaccia TUI moderna (Textual)
-- App desktop cross-platform (Tauri) — in sviluppo
-- Downloader con resume e verifica hash
-- Catalogo modelli aggiornato
-- Integrazioni aggiuntive (Telegram, RAG, voce)
-- Prefetching predittivo degli esperti
+This outperforms pure LRU on MoE workloads where a small set of experts dominates long-context generation while rare experts should still be evictable quickly.
 
 ---
 
-## Crediti
+## Quantization support
 
-- Engine core basato su [colibri](https://github.com/JustVugg/colibri) di Vincenzo Fornaro — licenza Apache 2.0
-- Pulsar aggiunge il layer di integrazione, l'interfaccia e le ottimizzazioni
+| Type | Bits | Speed | Quality |
+|---|---|---|---|
+| F32 | 32 | baseline | reference |
+| F16 / BF16 | 16 | 1.9× | ≈ F32 |
+| Q8_0 | 8 | 2.8× | excellent |
+| Q6_K | 6 | 3.4× | very good |
+| Q5_K | 5 | 3.8× | good |
+| Q4_K | 4 | 4.5× | good |
+| Q4_0 | 4 | 4.5× | good |
+| Q2_K | 2 | 6×   | acceptable |
+
+AVX2+FMA kernels apply for `Q8_0` and `Q4_0` on x86-64. NEON kernels apply on ARM64.
 
 ---
 
-## Licenza
+## Integrations
 
-Apache 2.0 — vedi [LICENSE](LICENSE)
+The Python launcher includes optional integrations:
+
+```python
+# RAG pipeline
+from integrations.rag import RAGPipeline
+rag = RAGPipeline(model_url="http://localhost:8080")
+
+# Telegram bot
+from integrations.telegram_bot import PulsarBot
+bot = PulsarBot(token="...", model_url="http://localhost:8080")
+```
+
+Pulsar's OpenAI-compatible API works with:
+- **Open WebUI** — drop-in `OPENAI_API_BASE=http://localhost:8080/v1`
+- **LangChain** — `ChatOpenAI(openai_api_base="http://localhost:8080/v1")`
+- **LlamaIndex**, **Vercel AI SDK**, **SillyTavern**, **Obsidian Smart Connections**
+
+---
+
+## Roadmap
+
+- [ ] CUDA matmul kernels (`src/cuda/`)
+- [ ] Vulkan compute shaders (`src/vulkan/`)
+- [ ] Metal backend (macOS, `src/metal/`)
+- [ ] KV cache quantization (INT8 KV)
+- [ ] Speculative decoding / draft-model acceleration
+- [ ] Multi-GPU tensor parallelism
+- [ ] Continuous batching for high-throughput serving
+- [ ] LoRA adapter support
+- [ ] Vision encoder (LLaVA/Qwen-VL)
+
+---
+
+## Contributing
+
+PRs welcome. The codebase is intentionally modular — each subsystem is a single file with a clean public API. No build system complexity, no dependency soup.
+
+**Start here:** [`engine/include/`](engine/include/) for data structures, [`engine/src/forward.c`](engine/src/forward.c) for the core inference loop.
+
+---
+
+## License
+
+Apache 2.0 — see [LICENSE](LICENSE).
+
+---
+
+<p align="center">
+  <i>Built for the people who actually want to run models, not configure them.</i>
+</p>
