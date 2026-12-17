@@ -14,44 +14,11 @@ permissions:
   contents: write
 
 jobs:
-  # ── Mac ARM (Apple Silicon M1/M2/M3/M4) ──────────────────────────────
-  build-mac-arm:
-    name: macOS ARM64 (Apple Silicon)
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install Python dependencies
-        run: |
-          pip install --upgrade pip
-          pip install customtkinter pillow pyinstaller \
-            requests tqdm psutil huggingface-hub
-
-      - name: Download llama.cpp (macOS ARM64)
-        run: python build/download_llama.py core
-
-      - name: Build .app with PyInstaller
-        run: pyinstaller pulsar_mac.spec --noconfirm
-
-      - name: Package as zip
-        run: |
-          cd dist
-          zip -r ../Pulsar-mac-arm64.zip Pulsar.app
-          cd ..
-          echo "Built: $(du -sh Pulsar-mac-arm64.zip)"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Pulsar-mac-arm64
-          path: Pulsar-mac-arm64.zip
-
-  # ── Mac Intel ─────────────────────────────────────────────────────────
+  # ── Mac (Intel + Rosetta 2 on Apple Silicon) ──────────────────────────
+  # macos-14 ARM runners require a paid GitHub plan.
+  # This x86_64 build runs natively on Intel Macs and via Rosetta 2 on M-series.
   build-mac-intel:
-    name: macOS x86_64 (Intel)
+    name: macOS x86_64 (Intel + Rosetta 2)
     runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +46,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Pulsar-mac-intel
+          name: Pulsar-mac
           path: Pulsar-mac-intel.zip
 
   # ── Windows x64 ───────────────────────────────────────────────────────
@@ -129,7 +96,7 @@ jobs:
   # ── GitHub Release ────────────────────────────────────────────────────
   release:
     name: Create Release
-    needs: [build-mac-arm, build-mac-intel, build-windows]
+    needs: [build-mac-intel, build-windows]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     steps:
@@ -147,8 +114,7 @@ jobs:
             ### Download
             | Platform | File | Notes |
             |----------|------|-------|
-            | 🍎 macOS Apple Silicon (M1/M2/M3/M4) | `Pulsar-mac-arm64.zip` | Recommended for modern Macs |
-            | 🍎 macOS Intel | `Pulsar-mac-intel.zip` | For older Intel Macs |
+            | 🍎 macOS (Intel + Apple Silicon via Rosetta 2) | `Pulsar-mac-intel.zip` | Works on all Macs |
             | 🪟 Windows x64 | `Pulsar-windows-x64.zip` | Requires CUDA or CPU |
 
             ### Quick start
@@ -161,8 +127,7 @@ jobs:
             - **macOS ARM**: macOS 12+, 8 GB RAM minimum
             - **Windows**: Windows 10/11, 8 GB RAM, NVIDIA GPU recommended
           files: |
-            Pulsar-mac-arm64/Pulsar-mac-arm64.zip
-            Pulsar-mac-intel/Pulsar-mac-intel.zip
+            Pulsar-mac/Pulsar-mac-intel.zip
             Pulsar-windows-x64/Pulsar-windows-x64.zip
           draft: false
           prerelease: false
