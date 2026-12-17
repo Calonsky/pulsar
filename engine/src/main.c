@@ -93,10 +93,17 @@ static void generate(PulsarCtx *ctx, const GenerateParams *p,
 
     /* Prefill prompt tokens */
     int pos = 0;
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     for (int i = 0; i < n_prompt && pos < ctx->n_ctx; i++, pos++) {
         forward_token(m, prompt_toks[i], pos, (i == n_prompt - 1) ? logits : NULL);
         rep_buf[rep_head % MAX_REP_CTX] = prompt_toks[i]; rep_head++;
     }
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double prefill_ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+    if (fd < 0 && n_prompt > 1)
+        fprintf(stderr, "[prefill %d tokens in %.0f ms, %.1f tok/s]\n",
+                n_prompt, prefill_ms, n_prompt / (prefill_ms / 1e3));
     free(prompt_toks);
 
     /* Decode */
@@ -150,6 +157,13 @@ static void generate(PulsarCtx *ctx, const GenerateParams *p,
     }
 
     if (!stream) printf("\n");
+
+    /* Decode timing */
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double decode_ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6 - prefill_ms;
+    if (fd < 0 && n_gen > 0)
+        fprintf(stderr, "[decode  %d tokens in %.0f ms, %.1f tok/s]\n",
+                n_gen, decode_ms, n_gen / (decode_ms / 1e3));
 
     serve_emit_final(fd, full_resp, model_id, n_prompt, n_gen, stream);
     free(full_resp);

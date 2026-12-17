@@ -315,12 +315,12 @@ PulsarModel *pulsar_load(const char *path, size_t expert_cache_mb) {
     if (!m) { gguf_close(g); return NULL; }
     m->g = g;
 
+    const ModelConfig *c = &m->cfg;  /* points into m->cfg; valid even before config loads */
+
     if (model_config_load(g, &m->cfg)) {
         fprintf(stderr, "pulsar_load: failed to parse model config\n");
         goto fail;
     }
-
-    const ModelConfig *c = &m->cfg;
     fprintf(stderr, "  arch=%s  layers=%d  heads=%d/%d  embd=%d",
             c->arch_str, c->n_layer, c->n_head, c->n_head_kv, c->n_embd);
     if (model_is_moe(c))

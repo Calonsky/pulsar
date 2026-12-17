@@ -40,6 +40,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#ifdef __linux__
+#  define _GNU_SOURCE
+#  include <fcntl.h>   /* posix_fadvise */
+#endif
 
 #include "gguf.h"
 #include "quant.h"
@@ -66,6 +70,7 @@ typedef struct {
     int      layer;
     int      eid;
     int      pinned;      /* active lease count */
+    int      loading;     /* 1 while pread in flight — never evict or reuse */
     uint32_t heat;        /* access frequency (LFRU numerator) */
     uint32_t last_clock;  /* clock tick of last access */
     void    *gate_data;
@@ -112,7 +117,8 @@ static int _lfru_pick_evict(const ExpertSlot *slots, int n, int *out_slot) {
     uint32_t clock = 0;
     for (int i = 0; i < n; i++) if (slots[i].eid >= 0) clock = slots[i].last_clock > clock ? slots[i].last_clock : clock;
     for (int i = 0; i < n; i++) {
-        if (slots[i].eid < 0 || slots[i].pinned > 0) continue;
+        /* never evict: pinned (active lease), loading (pread in flight), or empty */
+        if (slots[i].eid < 0 || slots[i].pinned > 0 || slots[i].loading) continue;
         uint64_t s = _lfru_score(slots[i].heat, slots[i].last_clock, clock);
         if (s < best_score) { best_score = s; best = i; }
     }
@@ -269,7 +275,7 @@ static int expert_lookup(ExpertCache *ec, int layer, int eid, ExpertView *ev) {
     }
     if (slot < 0) {
         if (_lfru_pick_evict(ec->slots, ec->n_slots, &slot)) {
-            /* all slots pinned: load without caching */
+            /* all slots busy — load without caching (bypass) */
             pthread_mutex_unlock(&ec->mu);
             void *g, *u, *d; int64_t nb;
             if (_load_expert(ec->cfg.g, &ec->cfg, layer, eid, &g, &u, &d, &nb)) return -1;
@@ -278,7 +284,7 @@ static int expert_lookup(ExpertCache *ec, int layer, int eid, ExpertView *ev) {
             ec->bytes_read += (uint64_t)nb;
             return 0;
         }
-        /* free old slot */
+        /* evict: drop existing data under lock */
         ExpertSlot *old = &ec->slots[slot];
         free(old->gate_data); free(old->up_data); free(old->down_data);
         old->gate_data = old->up_data = old->down_data = NULL;
@@ -286,23 +292,44 @@ static int expert_lookup(ExpertCache *ec, int layer, int eid, ExpertView *ev) {
         ec->evictions++;
     }
 
+    /* Reserve slot: keep eid=-1 so hit scans skip it; loading=1 blocks eviction */
+    ExpertSlot *s = &ec->slots[slot];
+    s->layer   = -1;
+    s->eid     = -1;
+    s->heat    = 0;
+    s->loading = 1;
+    s->pinned  = 0;
     pthread_mutex_unlock(&ec->mu);
 
-    /* Load from disk (outside lock) */
-    void *g, *u, *d; int64_t nb;
-    if (_load_expert(ec->cfg.g, &ec->cfg, layer, eid, &g, &u, &d, &nb)) return -1;
+    /* Hint OS to prefetch; pread will block on the actual bytes */
+#if defined(__linux__) && defined(POSIX_FADV_WILLNEED)
+    if (ec->cfg.g && ec->cfg.g->fds[0] >= 0) {
+        const gguf_tensor *tg = gguf_find(ec->cfg.g, "blk.0.ffn_gate_exps");
+        (void)tg; /* posix_fadvise issued per-tensor in _load_expert if added */
+    }
+#endif
 
+    /* Load from disk (outside lock — slot protected by loading flag) */
+    void *g, *u, *d; int64_t nb;
+    if (_load_expert(ec->cfg.g, &ec->cfg, layer, eid, &g, &u, &d, &nb)) {
+        pthread_mutex_lock(&ec->mu);
+        s->loading = 0; s->eid = -1; s->layer = -1;
+        pthread_mutex_unlock(&ec->mu);
+        return -1;
+    }
+
+    /* Publish: set eid under lock so hit scans see the data atomically */
     pthread_mutex_lock(&ec->mu);
-    ExpertSlot *s = &ec->slots[slot];
     s->layer      = layer;
     s->eid        = eid;
-    s->heat       = 1;
-    s->last_clock = ec->clock;
-    s->pinned     = 1;
     s->gate_data  = g;
     s->up_data    = u;
     s->down_data  = d;
     s->slot_bytes = nb;
+    s->heat       = 1;
+    s->last_clock = ec->clock;
+    s->pinned     = 1;
+    s->loading    = 0;
     ec->misses++;
     ec->bytes_read += (uint64_t)nb;
     ev->gate_data = g; ev->up_data = u; ev->down_data = d; ev->_slot = s;
