@@ -1,0 +1,168 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  # ── Mac ARM (Apple Silicon M1/M2/M3/M4) ──────────────────────────────
+  build-mac-arm:
+    name: macOS ARM64 (Apple Silicon)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install customtkinter pillow pyinstaller \
+            requests tqdm psutil huggingface-hub
+
+      - name: Download llama.cpp (macOS ARM64)
+        run: python build/download_llama.py core
+
+      - name: Build .app with PyInstaller
+        run: pyinstaller pulsar_mac.spec --noconfirm
+
+      - name: Package as zip
+        run: |
+          cd dist
+          zip -r ../Pulsar-mac-arm64.zip Pulsar.app
+          cd ..
+          echo "Built: $(du -sh Pulsar-mac-arm64.zip)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulsar-mac-arm64
+          path: Pulsar-mac-arm64.zip
+
+  # ── Mac Intel ─────────────────────────────────────────────────────────
+  build-mac-intel:
+    name: macOS x86_64 (Intel)
+    runs-on: macos-13
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install customtkinter pillow pyinstaller \
+            requests tqdm psutil huggingface-hub
+
+      - name: Download llama.cpp (macOS x86_64)
+        run: python build/download_llama.py core
+
+      - name: Build .app with PyInstaller
+        run: pyinstaller pulsar_mac.spec --noconfirm
+
+      - name: Package as zip
+        run: |
+          cd dist
+          zip -r ../Pulsar-mac-intel.zip Pulsar.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulsar-mac-intel
+          path: Pulsar-mac-intel.zip
+
+  # ── Windows x64 ───────────────────────────────────────────────────────
+  build-windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install customtkinter pillow pyinstaller `
+            requests tqdm psutil huggingface-hub
+
+      - name: Download llama.cpp (Windows)
+        run: python build/download_llama.py core
+
+      - name: Build .exe with PyInstaller
+        run: |
+          pyinstaller launcher/main_gui.py `
+            --name Pulsar `
+            --windowed `
+            --noconfirm `
+            --hidden-import customtkinter `
+            --hidden-import PIL `
+            --hidden-import requests `
+            --hidden-import psutil `
+            --hidden-import huggingface_hub `
+            --add-data "models/catalog.json;models" `
+            --add-data "ui/gui;ui/gui" `
+            --add-data "launcher;launcher" `
+            $(if (Test-Path core/pulsar-server.exe) { "--add-binary core/pulsar-server.exe;core" })
+
+      - name: Package as zip
+        run: Compress-Archive -Path dist/Pulsar -DestinationPath Pulsar-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulsar-windows-x64
+          path: Pulsar-windows-x64.zip
+
+  # ── GitHub Release ────────────────────────────────────────────────────
+  release:
+    name: Create Release
+    needs: [build-mac-arm, build-mac-intel, build-windows]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/download-artifact@v4
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Pulsar ${{ github.ref_name }}"
+          body: |
+            ## ⚡ Pulsar ${{ github.ref_name }}
+
+            Run 36B parameter AI models locally — no cloud, no subscriptions.
+
+            ### Download
+            | Platform | File | Notes |
+            |----------|------|-------|
+            | 🍎 macOS Apple Silicon (M1/M2/M3/M4) | `Pulsar-mac-arm64.zip` | Recommended for modern Macs |
+            | 🍎 macOS Intel | `Pulsar-mac-intel.zip` | For older Intel Macs |
+            | 🪟 Windows x64 | `Pulsar-windows-x64.zip` | Requires CUDA or CPU |
+
+            ### Quick start
+            1. Download and extract the zip for your platform
+            2. **macOS**: drag `Pulsar.app` to Applications, right-click → Open on first launch
+            3. **Windows**: run `Pulsar.exe`
+            4. The app scans your hardware and guides you through downloading a model
+
+            ### Requirements
+            - **macOS ARM**: macOS 12+, 8 GB RAM minimum
+            - **Windows**: Windows 10/11, 8 GB RAM, NVIDIA GPU recommended
+          files: |
+            Pulsar-mac-arm64/Pulsar-mac-arm64.zip
+            Pulsar-mac-intel/Pulsar-mac-intel.zip
+            Pulsar-windows-x64/Pulsar-windows-x64.zip
+          draft: false
+          prerelease: false
