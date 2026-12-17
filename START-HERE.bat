@@ -42,7 +42,7 @@ echo [OK] Python trovato: %PYTHON%
 
 :: Installa dipendenze
 echo [..] Verifico dipendenze...
-%PYTHON% -c "import textual, rich, psutil, requests, tqdm" >nul 2>&1
+%PYTHON% -c "import customtkinter, PIL, psutil, requests, tqdm" >nul 2>&1
 if errorlevel 1 (
     echo [...] Installo dipendenze...
     %PYTHON% -m pip install -r "%PULSAR_DIR%requirements.txt" --quiet --user
@@ -52,11 +52,11 @@ if errorlevel 1 (
 )
 
 echo.
-echo [...] Avvio Pulsar...
+echo [...] Avvio Pulsar GUI...
 echo.
 
 cd /d "%PULSAR_DIR%"
-%PYTHON% -m launcher.main %*
+%PYTHON% -m launcher.main_gui %*
 
 if errorlevel 1 (
     echo.

@@ -328,10 +328,7 @@ class PulsarApp(ctk.CTk):
         def run():
             try:
                 from launcher.downloader import download_model
-                url = model.get("url", "")
-                fname = model.get("filename", url.split("/")[-1])
-                dest = model_dir / fname
-                download_model(url, dest, progress_callback=on_progress)
+                download_model(model, model_dir, progress_callback=on_progress)
                 self.after(0, lambda: self._download_done(model))
             except Exception as e:
                 self.after(0, lambda: self._dl_label.configure(
